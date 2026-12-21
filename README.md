@@ -1,49 +1,101 @@
 # PB Hover
+### Vision-Based Autonomous Hovercraft Simulation
 
-Projeto desenvolvido no **Núcleo de Robótica Aérea (NRA) da SEMEAR – USP São Carlos**, com o objetivo de implementar o controle autônomo de um hovercraft em ambiente simulado.
+PB Hover is a robotics training project developed within the **Aerial Robotics Group (NRA)** of **SEMEAR – University of São Paulo (USP), São Carlos, Brazil**.
 
-O projeto utiliza **ROS Noetic, Gazebo, Python e OpenCV** para integrar simulação, visão computacional e controle de movimento.
+The project focuses on implementing vision-based autonomous navigation for a hovercraft in a simulated environment, integrating robotic simulation, image processing, and motion control.
 
-## Objetivo
+The system uses **ROS Noetic, Gazebo, Python, and OpenCV** to detect a visual target and autonomously navigate toward it.
 
-O hovercraft deve identificar um **objeto vermelho** por meio de uma câmera e se movimentar automaticamente em sua direção. A partir da posição do objeto na imagem, o sistema realiza o alinhamento, avança e corrige sua trajetória quando necessário, parando ao atingir uma determinada proximidade.
+## Project Overview
 
-## Funcionamento
+The objective is to enable the simulated hovercraft to identify a red object using an onboard camera and move toward it autonomously.
 
-O sistema possui dois nós principais:
+Based on the object's position and apparent area in the camera image, the system:
 
-* **`visao_node.py`**: recebe as imagens da câmera, realiza a segmentação da cor vermelha utilizando OpenCV e calcula o centro, a área e o erro horizontal do objeto detectado.
-* **`control_node.py`**: utiliza essas informações para controlar o hovercraft por meio de comandos de velocidade publicados no tópico `/cmd_vel`.
+- Detects the target through color segmentation.
+- Estimates its position and horizontal displacement from the image center.
+- Aligns the hovercraft with the target.
+- Moves forward while continuously correcting its trajectory.
+- Stops when the target reaches a predefined proximity threshold.
+- Searches for the target again if it is temporarily lost.
 
-O funcionamento pode ser resumido em:
+This project was developed as part of the NRA training activities and represents an initial implementation of autonomous perception and control in a simulated robotic platform.
+
+## System Architecture
+
+The software is organized around two main ROS nodes:
+
+| Node | Description |
+|---|---|
+| `visao_node.py` | Processes camera images using OpenCV, segments the red target, and estimates its center, area, and horizontal error. |
+| `control_node.py` | Receives the visual information and generates velocity commands to control the hovercraft through the `/cmd_vel` topic. |
+
+### Perception and Control Pipeline
 
 ```text
-Câmera
-   ↓
-Detecção do objeto vermelho
-   ↓
-Cálculo da posição e do erro
-   ↓
-Alinhamento
-   ↓
-Movimento em direção ao objeto
-   ↓
-Correção da trajetória
-   ↓
-Parada ao atingir a proximidade definida
+Camera Image
+     |
+     v
+Red Object Detection
+     |
+     v
+Target Position and Area Estimation
+     |
+     v
+Horizontal Alignment
+     |
+     v
+Forward Movement
+     |
+     v
+Trajectory Correction
+     |
+     v
+Target Proximity Check
+     |
+     v
+Stop
 ```
 
-Quando o objeto não é encontrado, o hovercraft entra em modo de busca, girando para tentar localizá-lo novamente.
+If the target is not detected, the controller enters a search behavior, rotating the hovercraft to locate it again.
 
-## Tecnologias utilizadas
+## State Machine
 
-* **ROS Noetic** — comunicação entre os nós e controle do robô
-* **Gazebo** — ambiente de simulação
-* **Python** — implementação dos nós
-* **OpenCV** — processamento e segmentação das imagens
-* **Docker** — configuração e execução do ambiente ROS
+The navigation logic is organized into four conceptual states:
 
-## Estrutura principal
+```mermaid
+flowchart TD
+    A["SEARCHING<br/>Rotates to locate the target"] 
+    B["ALIGNING<br/>Reduces horizontal image error"]
+    C["TRACKING<br/>Moves toward the target"]
+    D["STOPPED<br/>Stops when the target is close enough"]
+
+    A -->|"Target detected"| B
+    B -->|"Error within tolerance"| C
+    C -->|"Large alignment error"| B
+    C -->|"Target area reaches threshold"| D
+    D -->|"Target lost"| A
+```
+
+### State Descriptions
+
+- **Searching:** The hovercraft rotates to locate the red target when it is not visible.
+- **Aligning:** The controller adjusts the hovercraft's orientation to bring the target closer to the center of the camera image.
+- **Tracking:** The hovercraft moves forward while monitoring the target position and correcting its trajectory when necessary.
+- **Stopped:** Forward movement is interrupted when the target reaches the predefined proximity threshold.
+
+The controller can return to the searching state if the target is lost, or to the aligning state if the horizontal error becomes too large during movement.
+
+## Technologies
+
+- **ROS Noetic** — communication between nodes and robot control.
+- **Gazebo** — simulated robotic environment.
+- **Python** — implementation of perception and control nodes.
+- **OpenCV** — image processing and color-based target segmentation.
+- **Docker** — development environment and ROS execution.
+
+## Repository Structure
 
 ```text
 pb_hover/
@@ -57,82 +109,50 @@ pb_hover/
 │   └── hover.xacro
 ├── worlds/
 │   └── mundo.world
-└── models/
+├── models/
+├── CMakeLists.txt
+└── package.xml
 ```
 
-## Máquina de Estados
+## Running the Simulation
 
-O controle do hovercraft é organizado em quatro estados principais:
+### Prerequisites
 
-```text
-                         ┌─────────────────┐
-                         │   PROCURANDO    │
-                         │                 │
-                         │ Gira até        │
-                         │ encontrar      │
-                         │ o objeto        │
-                         └────────┬────────┘
-                                  │
-                         objeto encontrado
-                                  │
-                                  ▼
-                         ┌─────────────────┐
-                         │   ALINHANDO     │
-                         │                 │
-                         │ Reduz o erro    │
-                         │ horizontal      │
-                         └────────┬────────┘
-                                  │
-                         erro <= limite
-                                  │
-                                  ▼
-                         ┌─────────────────┐
-                         │    SEGUINDO     │
-                         │                 │
-                         │ Avança em       │
-                         │ direção ao      │
-                         │ objeto          │
-                         └──────┬─────┬────┘
-                                │     │
-                    erro grande │     │ área suficiente
-                                │     │
-                                ▼     ▼
-                         ┌──────────┐  ┌─────────────────┐
-                         │ALINHANDO │  │     PARADO      │
-                         │          │  │                 │
-                         │Corrige o │  │ Hovercraft      │
-                         │trajeto   │  │ permanece       │
-                         └────┬─────┘  │ parado          │
-                              │        └────────┬────────┘
-                              │                 │
-                              └───────┐   objeto perdido
-                                      │         │
-                                      ▼         ▼
-                                  ALINHANDO  PROCURANDO
-```
+The project requires a configured ROS Noetic environment with Gazebo and the package dependencies installed.
 
-### Resumo dos estados
+The ROS workspace must also be built before launching the simulation.
 
-* **PROCURANDO:** gira até detectar o objeto vermelho.
-* **ALINHANDO:** ajusta a orientação para colocar o objeto próximo ao centro da câmera.
-* **SEGUINDO:** avança em direção ao objeto enquanto mantém o alinhamento.
-* **PARADO:** interrompe o movimento quando o objeto está suficientemente próximo.
-* Se o objeto for perdido, o sistema retorna para **PROCURANDO**.
-* Se o erro durante o deslocamento ficar muito grande, o sistema retorna para **ALINHANDO**.
+### Launch
 
-
-## Execução
-
-Com o workspace ROS configurado e compilado:
+Source the ROS installation and workspace:
 
 ```bash
 source /opt/ros/noetic/setup.bash
 source ~/catkin_ws/devel/setup.bash
+```
+
+Launch the simulation:
+
+```bash
 roslaunch pb_hover hover.launch
 ```
 
-O launch inicia a simulação no Gazebo e os nós responsáveis pela visão e pelo controle.
+The launch file starts the Gazebo environment and the ROS nodes responsible for visual perception and autonomous control.
 
-## Repositório
+## Project Scope
 
-https://github.com/MateusSouza48/pb_hover
+PB Hover focuses on the integration of visual perception and autonomous movement in a simulated hovercraft.
+
+The implementation provides a foundation for understanding and developing:
+
+- Camera-based object detection.
+- Image-coordinate error estimation.
+- ROS node communication.
+- State-machine-based navigation.
+- Autonomous target tracking in simulation.
+
+The system is designed for simulation and does not represent a complete aerodynamic or physical model of a real hovercraft.
+
+## Context
+
+Developed as a practical training assignment within the **Núcleo de Robótica Aérea (NRA)** of **SEMEAR – USP São Carlos**.
